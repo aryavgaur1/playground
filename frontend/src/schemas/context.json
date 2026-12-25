@@ -127,6 +127,22 @@
     },
     "variables": {
       "type": "object"
+    },
+    "globalContext": {
+      "type": "object",
+      "description": "Cached GlobalContextEntry values for this evaluation, keyed by entry name.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "description": "Value returned when the policy requests the entire entry."
+          },
+          "projections": {
+            "type": "object",
+            "description": "Precomputed projection values, keyed by projection name."
+          }
+        }
+      }
     }
   },
   "required": ["context"]

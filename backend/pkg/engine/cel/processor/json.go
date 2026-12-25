@@ -5,26 +5,31 @@ import (
 
 	"github.com/kyverno/kyverno/pkg/cel/libs"
 	"github.com/kyverno/kyverno/pkg/clients/dclient"
-	gctxstore "github.com/kyverno/kyverno/pkg/globalcontext/store"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	mpatch "k8s.io/apiserver/pkg/admission/plugin/policy/mutating/patch"
 
 	"github.com/kyverno/playground/backend/pkg/engine/cel/ivpol"
 	"github.com/kyverno/playground/backend/pkg/engine/cel/mpol"
 	"github.com/kyverno/playground/backend/pkg/engine/cel/vpol"
+	"github.com/kyverno/playground/backend/pkg/engine/mocks"
 	"github.com/kyverno/playground/backend/pkg/engine/models"
 	"github.com/kyverno/playground/backend/pkg/policy"
 )
 
 type JSONProcessor struct {
-	dClient dclient.Interface
-	tcm     mpatch.TypeConverterManager
+	dClient       dclient.Interface
+	tcm           mpatch.TypeConverterManager
+	globalContext map[string]models.GlobalContextEntry
 }
 
 func (p *JSONProcessor) Run(ctx context.Context, policies policy.JSONPolicies, resources []unstructured.Unstructured) (*models.Results, error) {
 	response := &models.Results{}
 
-	contextProvider, err := libs.NewContextProvider(p.dClient, nil, gctxstore.New(0), nil, false)
+	globalContext, err := mocks.GlobalContextStore(p.globalContext)
+	if err != nil {
+		return nil, err
+	}
+	contextProvider, err := libs.NewContextProvider(p.dClient, nil, globalContext, nil, false)
 	if err != nil {
 		return nil, err
 	}
@@ -61,13 +66,14 @@ func (p *JSONProcessor) Run(ctx context.Context, policies policy.JSONPolicies, r
 	return response, nil
 }
 
-func NewJSON(dClient dclient.Interface, tcm mpatch.TypeConverterManager) *JSONProcessor {
+func NewJSON(dClient dclient.Interface, tcm mpatch.TypeConverterManager, globalContext map[string]models.GlobalContextEntry) *JSONProcessor {
 	if dClient == nil {
 		dClient = dclient.NewEmptyFakeClient()
 	}
 
 	return &JSONProcessor{
-		dClient: dClient,
-		tcm:     tcm,
+		dClient:       dClient,
+		tcm:           tcm,
+		globalContext: globalContext,
 	}
 }

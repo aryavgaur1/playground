@@ -1,0 +1,129 @@
+package playground_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/kyverno/kyverno/pkg/engine/api"
+	"github.com/kyverno/playground/backend/pkg/cluster"
+	"github.com/kyverno/playground/backend/pkg/crd"
+	"github.com/kyverno/playground/backend/pkg/engine/models"
+	"github.com/kyverno/playground/backend/pkg/playground"
+)
+
+const globalContextParameters = `
+globalContext:
+  settings:
+    value:
+      environment: production
+    projections:
+      environment: production
+`
+
+const globalContextPod = `
+apiVersion: v1
+kind: Pod
+metadata:
+  name: global-context-test
+  labels:
+    environment: production
+spec:
+  containers:
+  - name: nginx
+    image: nginx:1.27
+`
+
+func TestGlobalContextFixtures(t *testing.T) {
+	tests := []struct {
+		name     string
+		policy   string
+		resource string
+	}{
+		{
+			name:     "Kubernetes ValidatingPolicy",
+			resource: globalContextPod,
+			policy: `
+apiVersion: policies.kyverno.io/v1beta1
+kind: ValidatingPolicy
+metadata:
+  name: check-environment
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE"]
+      resources: ["pods"]
+  validations:
+  - expression: >-
+      globalContext.get("settings", "environment") == object.metadata.labels.environment &&
+      globalContext.get("settings", "").environment == object.metadata.labels.environment
+    message: Environment must match the fixture.
+`,
+		},
+		{
+			name:     "JSON ValidatingPolicy",
+			resource: `{"environment":"production"}`,
+			policy: `
+apiVersion: policies.kyverno.io/v1beta1
+kind: ValidatingPolicy
+metadata:
+  name: check-environment
+spec:
+  evaluation:
+    mode: JSON
+  validations:
+  - expression: globalContext.get("settings", "environment") == object.environment
+    message: Environment must match the fixture.
+`,
+		},
+		{
+			name:     "legacy ClusterPolicy",
+			resource: globalContextPod,
+			policy: `
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: check-environment
+spec:
+  background: false
+  rules:
+  - name: use-global-context
+    match:
+      any:
+      - resources:
+          kinds: [Pod]
+    context:
+    - name: expectedEnvironment
+      globalReference:
+        name: settings.environment
+    validate:
+      message: Environment must match the fixture.
+      pattern:
+        metadata:
+          labels:
+            environment: "{{ expectedEnvironment }}"
+`,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			response, err := playground.Run(context.Background(), cluster.NewFake(), &playground.EngineRequest{
+				Policies:  test.policy,
+				Resources: test.resource,
+				Context:   globalContextParameters,
+			}, crd.APIConfiguration{})
+			require.NoError(t, err)
+			var rules []models.RuleResponse
+			for _, evaluation := range response.Validation {
+				rules = append(rules, evaluation.PolicyResponse.Rules...)
+			}
+			require.Len(t, rules, 1)
+			result := rules[0]
+			require.Equal(t, api.RuleStatusPass, result.Status, result.Message)
+		})
+	}
+}

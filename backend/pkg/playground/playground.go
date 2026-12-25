@@ -143,7 +143,7 @@ func Run(ctx context.Context, cl cluster.Cluster, request *EngineRequest, config
 			return nil, err
 		}
 
-		processor := processor.NewJSON(dClient, tcm)
+		processor := processor.NewJSON(dClient, tcm, params.GlobalContext)
 		results, err = processor.Run(ctx, jsonPolicies, resources)
 		if err != nil {
 			return nil, err

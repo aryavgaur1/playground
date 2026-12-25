@@ -6,8 +6,8 @@ import (
 	"github.com/kyverno/kyverno/pkg/engine/factories"
 )
 
-func ContextLoaderFactory(cmResolver engineapi.ConfigmapResolver) engineapi.ContextLoaderFactory {
-	next := factories.DefaultContextLoaderFactory(cmResolver)
+func ContextLoaderFactory(cmResolver engineapi.ConfigmapResolver, options ...factories.ContextLoaderFactoryOptions) engineapi.ContextLoaderFactory {
+	next := factories.DefaultContextLoaderFactory(cmResolver, options...)
 	return func(policy engineapi.PolicyScope, rule kyvernov1.Rule) engineapi.ContextLoader {
 		chain := next(policy, rule)
 		chain = WithoutAPICalls(chain)

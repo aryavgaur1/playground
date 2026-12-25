@@ -16,6 +16,7 @@ import (
 	kyvernoengine "github.com/kyverno/kyverno/pkg/engine"
 	"github.com/kyverno/kyverno/pkg/engine/adapters"
 	engineapi "github.com/kyverno/kyverno/pkg/engine/api"
+	"github.com/kyverno/kyverno/pkg/engine/factories"
 	"github.com/kyverno/kyverno/pkg/engine/jmespath"
 	"github.com/kyverno/kyverno/pkg/engine/mutate/patch"
 	"github.com/kyverno/kyverno/pkg/engine/policycontext"
@@ -55,6 +56,7 @@ type K8sProcessor struct {
 	dClient       dclient.Interface
 	restMapper    meta.RESTMapper
 	tcm           mpatch.TypeConverterManager
+	globalContext gctxstore.Store
 }
 
 func (p *K8sProcessor) Run(
@@ -79,7 +81,7 @@ func (p *K8sProcessor) Run(
 
 	oldMaxIndex := len(oldResources) - 1
 
-	contextProvider, err := libs.NewContextProvider(p.dClient, nil, gctxstore.New(0), p.restMapper, false)
+	contextProvider, err := libs.NewContextProvider(p.dClient, nil, p.globalContext, p.restMapper, false)
 	if err != nil {
 		return nil, err
 	}
@@ -474,13 +476,22 @@ func NewProcessor(
 		registryclient.WithAllowInsecureRegistry(params.Flags.Registry.AllowInsecure),
 	)
 
+	globalContext, err := mocks.GlobalContextStore(params.GlobalContext)
+	if err != nil {
+		return nil, err
+	}
+	var contextOptions []factories.ContextLoaderFactoryOptions
+	if len(params.GlobalContext) > 0 {
+		contextOptions = append(contextOptions, factories.WithGlobalContextStore(globalContext))
+	}
+
 	engine, err := newEngine(
 		cfg,
 		jp,
 		adapters.Client(dClient),
 		nil,
 		mocks.NewRegistryClientFactory(rclient, params.ImageData),
-		mocks.ContextLoaderFactory(cmResolver),
+		mocks.ContextLoaderFactory(cmResolver, contextOptions...),
 		exceptionSelector,
 		nil,
 	)
@@ -517,5 +528,6 @@ func NewProcessor(
 		dClient:       dClient,
 		restMapper:    restMapper,
 		tcm:           tcm,
+		globalContext: globalContext,
 	}, nil
 }
