@@ -49,10 +49,10 @@ The Playground binary is named `kyverno-playground`.
 
 ## Run in cluster connected mode
 
-To run the Playground in cluster connected mode, you need to provide the `--kubeconfig` flag and point it to your local kubeconfig.
+To run the Playground in cluster-connected mode, pass `--cluster` to the `run` subcommand. The server uses standard Kubernetes kubeconfig loading rules. Set `KUBECONFIG` to use a specific file.
 
 ```shell
-./kyverno-playground --kubeconfig=~/.kube/config
+KUBECONFIG="$HOME/.kube/config" ./kyverno-playground run --cluster
 ```
 
 ## Run with docker
@@ -62,8 +62,9 @@ If you want to run the Playground using Docker, run:
 ```shell
 docker run --rm \
     -p 8080:8080 \
-    -v ~/.kube/config:/.kube/config:ro \
-    ghcr.io/kyverno/playground --kubeconfig=/.kube/config
+    -v "$HOME/.kube/config:/kubeconfig:ro" \
+    -e KUBECONFIG=/kubeconfig \
+    ghcr.io/kyverno/playground run --cluster
 ```
 
 **Warning:** Depending on the OS, docker may run in a virtual machine and running the Playground may not be able to access a private network.
