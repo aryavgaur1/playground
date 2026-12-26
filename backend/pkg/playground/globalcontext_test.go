@@ -2,6 +2,7 @@ package playground_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -37,13 +38,15 @@ spec:
 
 func TestGlobalContextFixtures(t *testing.T) {
 	tests := []struct {
-		name     string
-		policy   string
-		resource string
+		name               string
+		policy             string
+		resource           string
+		missingEntryStatus api.RuleStatus
 	}{
 		{
-			name:     "Kubernetes ValidatingPolicy",
-			resource: globalContextPod,
+			name:               "Kubernetes ValidatingPolicy",
+			missingEntryStatus: api.RuleStatusFail,
+			resource:           globalContextPod,
 			policy: `
 apiVersion: policies.kyverno.io/v1beta1
 kind: ValidatingPolicy
@@ -65,8 +68,9 @@ spec:
 `,
 		},
 		{
-			name:     "JSON ValidatingPolicy",
-			resource: `{"environment":"production"}`,
+			name:               "JSON ValidatingPolicy",
+			missingEntryStatus: api.RuleStatusFail,
+			resource:           `{"environment":"production"}`,
 			policy: `
 apiVersion: policies.kyverno.io/v1beta1
 kind: ValidatingPolicy
@@ -81,8 +85,9 @@ spec:
 `,
 		},
 		{
-			name:     "legacy ClusterPolicy",
-			resource: globalContextPod,
+			name:               "legacy ClusterPolicy",
+			missingEntryStatus: api.RuleStatusError,
+			resource:           globalContextPod,
 			policy: `
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
@@ -111,19 +116,34 @@ spec:
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			response, err := playground.Run(context.Background(), cluster.NewFake(), &playground.EngineRequest{
-				Policies:  test.policy,
-				Resources: test.resource,
-				Context:   globalContextParameters,
-			}, crd.APIConfiguration{})
-			require.NoError(t, err)
-			var rules []models.RuleResponse
-			for _, evaluation := range response.Validation {
-				rules = append(rules, evaluation.PolicyResponse.Rules...)
+			cl := cluster.NewFake()
+			for _, scenario := range []struct {
+				name    string
+				context string
+				status  api.RuleStatus
+			}{
+				{name: "matching fixture", context: globalContextParameters, status: api.RuleStatusPass},
+				{name: "different fixture", context: strings.ReplaceAll(globalContextParameters, "production", "staging"), status: api.RuleStatusFail},
+				{name: "missing projection", context: "globalContext:\n  settings:\n    value:\n      environment: production", status: api.RuleStatusError},
+				{name: "missing entry", context: "globalContext: {}", status: test.missingEntryStatus},
+				{name: "matching fixture after errors", context: globalContextParameters, status: api.RuleStatusPass},
+			} {
+				t.Run(scenario.name, func(t *testing.T) {
+					response, err := playground.Run(context.Background(), cl, &playground.EngineRequest{
+						Policies:  test.policy,
+						Resources: test.resource,
+						Context:   scenario.context,
+					}, crd.APIConfiguration{})
+					require.NoError(t, err)
+					var rules []models.RuleResponse
+					for _, evaluation := range response.Validation {
+						rules = append(rules, evaluation.PolicyResponse.Rules...)
+					}
+					require.Len(t, rules, 1)
+					result := rules[0]
+					require.Equal(t, scenario.status, result.Status, result.Message)
+				})
 			}
-			require.Len(t, rules, 1)
-			result := rules[0]
-			require.Equal(t, api.RuleStatusPass, result.Status, result.Message)
 		})
 	}
 }
